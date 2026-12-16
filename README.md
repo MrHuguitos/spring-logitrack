@@ -65,6 +65,8 @@ O script cria as tabelas `usuarios`, `veiculos`, `viagens` e `manutencoes`, as f
 
 ## Configuração da aplicação
 
+A aplicação está hospedada no [Render](https://render.com/). O banco de dados PostgreSQL pode ser hospedado separadamente no Neon.
+
 Defina as seguintes variáveis de ambiente:
 
 | Variável | Descrição |
