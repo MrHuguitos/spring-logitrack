@@ -34,6 +34,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/api/dashboard/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/veiculos").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/manutencoes/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/manutencoes/**").hasRole("ADMIN")
                 .anyRequest().authenticated()

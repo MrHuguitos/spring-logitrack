@@ -9,4 +9,5 @@ import java.util.List;
 @Repository
 public interface VeiculoRepository extends JpaRepository<Veiculo, Integer> {
     List<Veiculo> findAllByOrderByPlacaAsc();
+    boolean existsByPlacaIgnoreCase(String placa);
 }
