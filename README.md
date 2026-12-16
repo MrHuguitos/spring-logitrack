@@ -1,172 +1,208 @@
 # Spring LogiTrack
 
-API REST para gerenciamento de veículos e ordens de manutenção de uma frota. O projeto usa autenticação JWT, controle de acesso por perfil e indicadores analíticos fornecidos por funções PostgreSQL.
+API RESTful para gerenciamento de frota, controle de ordens de manutenção e geração de indicadores operacionais e financeiros. A aplicação implementa autenticação stateless via JWT, hashing de senhas com Argon2, controle de acesso baseado em perfis (`ADMIN` e `OPERADOR`) e consultas analíticas processadas diretamente por funções no PostgreSQL.
+
+## Índice
+
+- [Funcionalidades](#funcionalidades)
+- [Tecnologias](#tecnologias)
+- [Estrutura do Projeto](#estrutura-do-projeto)
+- [Pré-requisitos](#pré-requisitos)
+- [Configuração do Banco de Dados](#configuração-do-banco-de-dados)
+- [Variáveis de Ambiente](#variáveis-de-ambiente)
+- [Executando a Aplicação](#executando-a-aplicação)
+- [Credenciais de Acesso Inicial](#credenciais-de-acesso-inicial)
+- [Documentação da API](#documentação-da-api)
+- [Testes](#testes)
+
+---
 
 ## Funcionalidades
 
-- Cadastro e autenticação de usuários com senha protegida por Argon2
-- Autenticação stateless com JWT
-- Perfis `ADMIN` e `OPERADOR`
-- Cadastro e consulta de veículos
-- Criação, consulta, atualização e exclusão de manutenções
-- Dashboard com:
-  - quilometragem total ou por veículo
-  - volume de viagens por categoria
-  - cronograma das próximas manutenções
-  - ranking de utilização da frota
-  - projeção financeira do mês atual
+### Autenticação e Controle de Acesso
+- Cadastro de novos usuários (`OPERADOR`) e autenticação via e-mail e senha.
+- Armazenamento seguro de credenciais utilizando **Argon2**.
+- Autenticação stateless com tokens **JWT** (expiração de 1 hora).
+- Autorização granular por perfil de acesso (`ADMIN` e `OPERADOR`).
+
+### Gestão de Frota e Manutenções
+- Listagem e cadastro de veículos (`LEVE` e `PESADO`).
+- Ciclo completo (CRUD) de ordens de manutenção vinculadas aos veículos, com controle de status (`PENDENTE`, `EM_REALIZACAO` e `CONCLUIDA`) e custos estimados.
+
+### Dashboard Analítico (Exclusivo `ADMIN`)
+Indicadores consolidados via funções nativas no PostgreSQL:
+- **Quilometragem percorrida:** total geral da frota ou filtrada por veículo específico.
+- **Volume de viagens:** distribuição de viagens por categoria.
+- **Cronograma preventivo/corretivo:** listagem das próximas manutenções programadas.
+- **Ranking de utilização:** veículos mais utilizados na operação.
+- **Projeção financeira:** estimativa de custos de manutenção para o mês vigente.
+
+---
 
 ## Tecnologias
 
-- Java 25
-- Spring Boot 4.2
-- Spring Security
-- Spring Data JPA
-- Spring Validation
-- JWT (JJWT)
-- PostgreSQL
-- Maven
-- Docker
+| Categoria | Tecnologias |
+|---|---|
+| **Linguagem & Core** | Java 25, Spring Boot 4.2 |
+| **Segurança** | Spring Security, JWT (JJWT), Argon2 |
+| **Persistência** | Spring Data JPA, Hibernate (`ddl-auto=validate`), PostgreSQL (Neon) |
+| **Validação & Web** | Spring Validation, Spring Web (REST) |
+| **Build & Deploy** | Maven (Maven Wrapper), Docker, Render |
 
-## Estrutura principal
+---
+
+## Estrutura do Projeto
 
 ```text
-src/main/java/br/com/logap/logitrack/
-├── config/          # Inicialização da conta administrativa
-├── controller/      # Endpoints REST
-├── dto/             # Contratos de entrada e saída
-├── exception/       # Tratamento global de erros
-├── model/           # Entidades e enumerações
-├── repository/      # Repositórios JPA e consultas SQL
-├── security/        # JWT e configuração do Spring Security
-└── service/         # Regras de negócio
+spring-logitrack/
+├── src/
+│   ├── main/
+│   │   ├── java/br/com/logap/logitrack/
+│   │   │   ├── config/          # Inicialização de dados (conta administrativa)
+│   │   │   ├── controller/      # Controladores e endpoints REST
+│   │   │   ├── dto/             # Objetos de transferência de dados (Request/Response)
+│   │   │   ├── exception/       # Tratamento global de exceções e respostas de erro
+│   │   │   ├── model/           # Entidades JPA e enumerações de domínio
+│   │   │   ├── repository/      # Repositórios JPA e chamadas às funções SQL
+│   │   │   ├── security/        # Filtros JWT, provedor de tokens e regras do Spring Security
+│   │   │   └── service/         # Regras de negócio da aplicação
+│   │   └── resources/           # Arquivos de configuração (application.properties / .yml)
+│   └── test/                    # Testes automatizados
+├── Dockerfile                   # Empacotamento da aplicação em contêiner
+├── pom.xml                      # Dependências e configuração do Maven
+└── script.sql                   # DDL das tabelas, funções analíticas e carga inicial
 ```
+
+---
 
 ## Pré-requisitos
 
-- JDK 25
-- PostgreSQL 15 ou superior
-- Maven 3.9+ ou o Maven Wrapper incluso no projeto
-- Docker (opcional)
+- **JDK 25** instalado e configurado no `PATH`
+- **PostgreSQL 15+** (local ou instância em nuvem, como o [Neon](https://neon.tech/))
+- **Maven 3.9+** (opcional, pois o projeto inclui o Maven Wrapper `./mvnw` / `mvnw.cmd`)
+- **Docker** (opcional, para execução em contêiner)
 
-## Configuração do banco
+---
 
-O banco deve ser criado e inicializado antes da aplicação, pois `spring.jpa.hibernate.ddl-auto` está configurado como `validate`.
+## Configuração do Banco de Dados
 
-O banco de dados PostgreSQL utilizado pelo projeto pode ser hospedado no [Neon](https://neon.tech/), permitindo provisionar uma instância em nuvem sem gerenciar um servidor PostgreSQL local. A aplicação se conecta ao Neon por meio da variável `SPRING_DATASOURCE_URL`, como em qualquer outro PostgreSQL.
+> **Importante:** A propriedade `spring.jpa.hibernate.ddl-auto` está configurada como `validate`. Portanto, o banco de dados **deve existir e estar previamente estruturado** antes de iniciar a aplicação.
 
-Execute o arquivo `script.sql` em um banco PostgreSQL:
+1. Crie um banco de dados PostgreSQL (por exemplo, `logitrack`) localmente ou provisione uma instância gratuita no [Neon](https://neon.tech/).
+2. Execute o arquivo `script.sql` localizado na raiz do repositório para criar as tabelas (`usuarios`, `veiculos`, `viagens` e `manutencoes`), as funções analíticas do dashboard e os registros iniciais:
 
 ```bash
 psql "postgresql://USUARIO:SENHA@HOST:5432/BASE" -f script.sql
 ```
 
-O script cria as tabelas `usuarios`, `veiculos`, `viagens` e `manutencoes`, as funções analíticas do dashboard e dados iniciais.
+*(Caso utilize o Neon em nuvem, inclua `?sslmode=require` ao final da string de conexão.)*
 
-## Configuração da aplicação
+---
 
-A aplicação está hospedada no [Render](https://render.com/). O banco de dados PostgreSQL pode ser hospedado separadamente no Neon.
+## Variáveis de Ambiente
 
-Defina as seguintes variáveis de ambiente:
+A API está preparada para execução em nuvem (hospedada no [Render](https://render.com/) com banco no Neon) e lê suas configurações a partir das seguintes variáveis de ambiente:
 
-| Variável | Descrição |
-|---|---|
-| `SPRING_DATASOURCE_URL` | URL JDBC do PostgreSQL |
-| `SPRING_DATASOURCE_USERNAME` | Usuário do banco |
-| `SPRING_DATASOURCE_PASSWORD` | Senha do banco |
-| `SPRING_JWT_SECRET` | Chave secreta para assinatura dos tokens JWT |
-| `PORT` | Porta HTTP opcional; padrão `8080` |
+| Variável | Obrigatória | Descrição | Exemplo |
+|---|---|---|---|
+| `SPRING_DATASOURCE_URL` | Sim | URL JDBC de conexão com o PostgreSQL | `jdbc:postgresql://localhost:5432/logitrack` |
+| `SPRING_DATASOURCE_USERNAME` | Sim | Usuário do banco de dados | `postgres` |
+| `SPRING_DATASOURCE_PASSWORD` | Sim | Senha do banco de dados | `sua_senha` |
+| `SPRING_JWT_SECRET` | Sim | Chave secreta para assinatura JWT (mínimo de 32 caracteres) | `uma-chave-secreta-longa-e-aleatoria` |
+| `PORT` | Não | Porta HTTP do servidor (padrão: `8080`) | `8080` |
 
-Exemplo de URL JDBC:
+### Definindo as variáveis no terminal
 
-```text
-jdbc:postgresql://localhost:5432/logitrack
-```
-
-Use uma chave JWT longa e aleatória, com pelo menos 32 caracteres. Tokens expiram após uma hora.
-
-No Linux/macOS:
-
+**Linux / macOS:**
 ```bash
 export SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/logitrack"
 export SPRING_DATASOURCE_USERNAME="postgres"
 export SPRING_DATASOURCE_PASSWORD="sua_senha"
-export SPRING_JWT_SECRET="uma-chave-secreta-longa-e-aleatoria"
+export SPRING_JWT_SECRET="uma-chave-secreta-longa-e-aleatoria-com-32-chars"
 ```
 
-No Windows PowerShell:
-
+**Windows (PowerShell):**
 ```powershell
 $env:SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/logitrack"
 $env:SPRING_DATASOURCE_USERNAME="postgres"
 $env:SPRING_DATASOURCE_PASSWORD="sua_senha"
-$env:SPRING_JWT_SECRET="uma-chave-secreta-longa-e-aleatoria"
+$env:SPRING_JWT_SECRET="uma-chave-secreta-longa-e-aleatoria-com-32-chars"
 ```
 
-## Executando localmente
+---
 
-No Linux/macOS:
+## Executando a Aplicação
 
+### Opção 1: Execução Local com Maven Wrapper
+
+**Linux / macOS:**
 ```bash
 ./mvnw spring-boot:run
 ```
 
-No Windows:
-
+**Windows (PowerShell / CMD):**
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
-A API ficará disponível em `http://localhost:8080`.
+A API estará disponível em `http://localhost:8080`.
 
-## Executando com Docker
+### Opção 2: Execução via Docker
 
-Crie a imagem:
-
+1. Gere a imagem Docker:
 ```bash
 docker build -t spring-logitrack .
 ```
 
-Execute o contêiner:
-
+2. Inicie o contêiner informando as variáveis de ambiente:
 ```bash
 docker run --rm \
   -p 8080:8080 \
   -e SPRING_DATASOURCE_URL="jdbc:postgresql://HOST_DOCKER:5432/logitrack" \
   -e SPRING_DATASOURCE_USERNAME="postgres" \
   -e SPRING_DATASOURCE_PASSWORD="sua_senha" \
-  -e SPRING_JWT_SECRET="uma-chave-secreta-longa-e-aleatoria" \
+  -e SPRING_JWT_SECRET="uma-chave-secreta-longa-e-aleatoria-com-32-chars" \
   spring-logitrack
 ```
 
-O contêiner expõe a porta `8080`.
+---
 
-## Conta administrativa inicial
+## Credenciais de Acesso Inicial
 
-Caso ainda não exista, `DataInitializer` cria automaticamente o usuário administrador:
+Na inicialização da aplicação, o componente `DataInitializer` verifica a existência de um usuário administrador e, caso não exista, cria automaticamente a conta padrão:
 
-- E-mail: `admin@logitrack.com`
-- Senha: `Admin@123`
+- **E-mail:** `admin@logitrack.com`
+- **Senha:** `Admin@123`
+- **Perfil:** `ADMIN`
 
-Altere essa senha em ambientes compartilhados ou de produção.
+> **Nota:** Novos cadastros realizados pela rota pública `/api/auth/signup` recebem o perfil padrão `OPERADOR`. Em ambientes de produção, altere a senha padrão imediatamente.
 
-## API
+---
 
-Envie o token obtido no login no cabeçalho das rotas protegidas:
+## Documentação da API
+
+Para acessar as rotas protegidas, envie o token JWT retornado no login através do cabeçalho HTTP `Authorization`:
 
 ```http
-Authorization: Bearer SEU_TOKEN
+Authorization: Bearer SEU_TOKEN_JWT
 ```
 
-### Autenticação
+### Matriz de Permissões
 
-| Método | Rota | Acesso |
-|---|---|---|
-| `POST` | `/api/auth/signup` | Público |
-| `POST` | `/api/auth/login` | Público |
+- **Público:** acessível sem token JWT.
+- **Autenticado:** acessível por usuários com perfil `OPERADOR` ou `ADMIN`.
+- **`ADMIN`:** restrito a usuários com perfil administrador.
 
-Exemplo de cadastro:
+---
 
+### 1. Autenticação
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| `POST` | `/api/auth/signup` | Público | Registra um novo usuário (`OPERADOR`) |
+| `POST` | `/api/auth/login` | Público | Autentica o usuário e retorna o token JWT |
+
+**Exemplo de requisição — Cadastro (`POST /api/auth/signup`):**
 ```json
 {
   "nome": "Maria Silva",
@@ -175,8 +211,7 @@ Exemplo de cadastro:
 }
 ```
 
-Exemplo de login:
-
+**Exemplo de requisição — Login (`POST /api/auth/login`):**
 ```json
 {
   "email": "admin@logitrack.com",
@@ -184,17 +219,18 @@ Exemplo de login:
 }
 ```
 
-A resposta de autenticação contém o token JWT e os dados do usuário.
+- **Respostas esperadas:** `200 OK` / `201 Created` (retorna o token JWT e os dados do usuário), `400 Bad Request` (dados inválidos) ou `401 Unauthorized` (credenciais incorretas).
 
-### Veículos
+---
 
-| Método | Rota | Acesso |
-|---|---|---|
-| `GET` | `/api/veiculos` | Usuário autenticado |
-| `POST` | `/api/veiculos` | `ADMIN` |
+### 2. Veículos
 
-Exemplo de veículo:
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| `GET` | `/api/veiculos` | Autenticado | Lista todos os veículos cadastrados |
+| `POST` | `/api/veiculos` | `ADMIN` | Cadastra um novo veículo na frota |
 
+**Exemplo de requisição (`POST /api/veiculos`):**
 ```json
 {
   "placa": "ABC1D23",
@@ -204,20 +240,22 @@ Exemplo de veículo:
 }
 ```
 
-Os tipos válidos são `LEVE` e `PESADO`.
+- **Valores aceitos para `tipo`:** `LEVE`, `PESADO`.
+- **Respostas esperadas:** `200 OK` / `201 Created`, `400 Bad Request` (validação ou placa duplicada), `403 Forbidden` (perfil sem permissão).
 
-### Manutenções
+---
 
-| Método | Rota | Acesso |
-|---|---|---|
-| `GET` | `/api/manutencoes` | Usuário autenticado |
-| `GET` | `/api/manutencoes/{id}` | Usuário autenticado |
-| `POST` | `/api/manutencoes` | Usuário autenticado |
-| `PUT` | `/api/manutencoes/{id}` | `ADMIN` |
-| `DELETE` | `/api/manutencoes/{id}` | `ADMIN` |
+### 3. Manutenções
 
-Exemplo de manutenção:
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| `GET` | `/api/manutencoes` | Autenticado | Lista todas as ordens de manutenção |
+| `GET` | `/api/manutencoes/{id}` | Autenticado | Consulta os detalhes de uma manutenção pelo ID |
+| `POST` | `/api/manutencoes` | Autenticado | Registra uma nova ordem de manutenção |
+| `PUT` | `/api/manutencoes/{id}` | `ADMIN` | Atualiza os dados ou status de uma manutenção |
+| `DELETE` | `/api/manutencoes/{id}` | `ADMIN` | Remove uma ordem de manutenção |
 
+**Exemplo de requisição (`POST /api/manutencoes` ou `PUT /api/manutencoes/{id}`):**
 ```json
 {
   "veiculoId": 1,
@@ -229,27 +267,33 @@ Exemplo de manutenção:
 }
 ```
 
-Os status válidos são `PENDENTE`, `EM_REALIZACAO` e `CONCLUIDA`.
+- **Valores aceitos para `status`:** `PENDENTE`, `EM_REALIZACAO`, `CONCLUIDA`.
+- **Respostas esperadas:** `200 OK`, `201 Created`, `204 No Content` (exclusão), `400 Bad Request`, `403 Forbidden`, `404 Not Found` (veículo ou manutenção inexistente).
 
-### Dashboard
+---
 
-| Método | Rota | Acesso |
-|---|---|---|
-| `GET` | `/api/dashboard` | `ADMIN` |
-| `GET` | `/api/dashboard?veiculoId=1` | `ADMIN` |
+### 4. Dashboard
 
-O parâmetro `veiculoId` é opcional e filtra o total de quilômetros percorridos.
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| `GET` | `/api/dashboard` | `ADMIN` | Retorna todos os indicadores consolidados da frota |
+| `GET` | `/api/dashboard?veiculoId=1` | `ADMIN` | Filtra a quilometragem total pelo veículo informado |
+
+- **Parâmetros de consulta:** `veiculoId` *(opcional, inteiro)* — restringe o cálculo de quilometragem total ao veículo correspondente.
+- **Respostas esperadas:** `200 OK` (objeto com os indicadores analíticos) ou `403 Forbidden` (acesso negado para perfil `OPERADOR`).
+
+---
 
 ## Testes
 
-Execute os testes com:
+Para executar a suíte de testes automatizados do projeto:
 
+**Linux / macOS:**
 ```bash
 ./mvnw test
 ```
 
-Ou:
-
-```bash
+**Windows (PowerShell / CMD):**
+```powershell
 .\mvnw.cmd test
 ```
